@@ -20,6 +20,12 @@ type IRepository interface {
 	Update(ctx context.Context, id string, req models.UpdateRequest) error
 	// Soft delete role
 	SoftDelete(ctx context.Context, id string) error
+	// Make a live role its app's default, replacing the previous one atomically
+	SetDefault(ctx context.Context, appID string, id string) error
+	// Remove the default mark from a live role; no-op when it is not marked
+	ClearDefault(ctx context.Context, id string) error
+	// List the live default roles of live, active apps
+	ListDefaultsOfActiveApps(ctx context.Context) ([]entity.Role, error)
 	// List the permission catalog; req filters by owning app (empty = all apps)
 	ListPermissions(ctx context.Context, req models.ListPermissionsRequest) ([]entity.Permission, error)
 	// Create permissions for an app (idempotent); returns the resulting permission IDs keyed by code

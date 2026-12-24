@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Box, Center, Flex, HStack, NativeSelect, Text } from "@chakra-ui/react";
 import { LuPlus, LuX } from "react-icons/lu";
 import { listRoles } from "@/apis";
 import { AppRoleChip, AppTile } from "@/components/AppRoleChip";
 import { toaster } from "@/components/ui/toaster";
 import type { AppService, InvitationRoleAssignment, RoleListItem } from "@/types";
+import { getInviteDefaultRoles } from "@/utils";
 
 /**
  * Repeatable App → Role assignment rows (mock aurora-user-invite #assign-rows).
@@ -46,9 +47,12 @@ interface AppScopedRoleAssignmentsProps {
 	apps: AppService[];
 	value: InvitationRoleAssignment[];
 	onChange: (assignments: InvitationRoleAssignment[]) => void;
+	/** Lists the default roles a NEW user also receives. Leave off for existing
+	 *  users: they never get default roles. */
+	showDefaultRoles?: boolean;
 }
 
-export const AppScopedRoleAssignments = ({ apps, value, onChange }: AppScopedRoleAssignmentsProps) => {
+export const AppScopedRoleAssignments = ({ apps, value, onChange, showDefaultRoles = false }: AppScopedRoleAssignmentsProps) => {
 	// Roles cached per app_code (app-owned RBAC); shared by every row. An app
 	// referenced by a row but absent from this map is still loading — that drives
 	// the per-row "Loading roles…" indicator without extra state.
@@ -56,6 +60,29 @@ export const AppScopedRoleAssignments = ({ apps, value, onChange }: AppScopedRol
 	// Already-requested app codes — a ref so dedup never triggers a render. The
 	// async setRolesByApp on completion is what re-renders rows out of "loading".
 	const requestedApps = useRef<Set<string>>(new Set());
+
+	// Roles of every app, only used to find the defaults; null until loaded.
+	const [allRoles, setAllRoles] = useState<RoleListItem[] | null>(null);
+	const [defaultRolesFailed, setDefaultRolesFailed] = useState(false);
+
+	useEffect(() => {
+		if (!showDefaultRoles) return;
+		let active = true;
+		listRoles()
+			.then((items) => {
+				if (!active) return;
+				setAllRoles(items);
+				setDefaultRolesFailed(false);
+			})
+			.catch(() => {
+				if (active) setDefaultRolesFailed(true);
+			});
+		return () => {
+			active = false;
+		};
+	}, [showDefaultRoles]);
+
+	const inviteDefaultRoles = showDefaultRoles && allRoles ? getInviteDefaultRoles(allRoles, apps, value) : [];
 
 	const appById = useCallback(
 		(appServiceId: string) => apps.find((app) => app.id === appServiceId) ?? null,
@@ -259,28 +286,55 @@ export const AppScopedRoleAssignments = ({ apps, value, onChange }: AppScopedRol
 			</HStack>
 
 			{/* Live "Invitee will get" preview */}
-			<Flex
-				align="center"
-				gap="2"
-				wrap="wrap"
-				px="3.5"
-				py="3"
-				borderRadius="glassSm"
-				borderWidth="1px"
-				borderColor="border"
-				bg="rgba(7,7,26,0.35)"
-			>
-				<Text {...LABEL_PROPS} letterSpacing="0.12em" mr="0.5">
-					Invitee will get
-				</Text>
-				{grantChips.length > 0 ? (
-					grantChips.map((chip) => <AppRoleChip key={chip.key} appCode={chip.appCode} role={chip.roleCode} />)
-				) : (
-					<Text fontSize="12px" color="fg.muted">
-						pick an app and role
+			<Box px="3.5" py="3" borderRadius="glassSm" borderWidth="1px" borderColor="border" bg="rgba(7,7,26,0.35)">
+				<Flex align="center" gap="2" wrap="wrap">
+					<Text {...LABEL_PROPS} letterSpacing="0.12em" mr="0.5">
+						Invitee will get
 					</Text>
+					{grantChips.length > 0 ? (
+						grantChips.map((chip) => <AppRoleChip key={chip.key} appCode={chip.appCode} role={chip.roleCode} />)
+					) : (
+						<Text fontSize="12px" color="fg.muted">
+							pick an app and role
+						</Text>
+					)}
+				</Flex>
+				{/* Plain text on purpose: it wraps as a sentence instead of adding a
+				    second row of chips. */}
+				{showDefaultRoles && (
+					<Box role="status">
+						{(defaultRolesFailed || inviteDefaultRoles.length > 0) && (
+							<Text
+								mt="2.5"
+								pt="2.5"
+								borderTopWidth="1px"
+								borderColor="border"
+								fontSize="12px"
+								color="fg.muted"
+								overflowWrap="anywhere"
+								css={{ "& b": { fontWeight: 500, color: "var(--chakra-colors-fg-subtle)" } }}
+							>
+								{defaultRolesFailed ? (
+									"Couldn’t load default roles. They still apply when the invitation is accepted."
+								) : (
+									<>
+										Also gets the default role in other apps:{" "}
+										{inviteDefaultRoles.map((defaultRole, index) => (
+											<Fragment key={defaultRole.appCode}>
+												{index > 0 && ", "}
+												<b>
+													{defaultRole.appCode}: {defaultRole.roleCode}
+												</b>
+											</Fragment>
+										))}
+										. Checked again when they accept.
+									</>
+								)}
+							</Text>
+						)}
+					</Box>
 				)}
-			</Flex>
+			</Box>
 		</Box>
 	);
 };

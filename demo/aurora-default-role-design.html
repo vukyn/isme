@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>isme — Default role per app · Aurora UI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<!--
+  DEFAULT ROLE PER APP
+
+  One role per app can be marked as the default. A new user receives it when they
+  accept an invitation, for every app where the invitation gave no explicit role.
+
+  Layout follows the shipped ui/src/pages/Roles.tsx and InviteUserDialog.tsx, not the
+  older mocks. New pieces, everything else is existing UI redrawn for context:
+    1. .badge-default   "default" pill in the role list and in the role header
+    2. .strip           default-role row between the role header and the tabs
+    3. set / replace / remove confirmation dialog
+    4. .notice          extra line in the existing "Delete role" dialog
+    5. .also            read-only line inside the existing "Invitee will get" box
+
+  The bar at the very top is for reviewers only and is not part of the design.
+  Every state has its own link, for example #replace.
+-->
+<style>
+  :root {
+    /* ui/src/theme/index.ts */
+    --bg-0:#07071A; --bg-1:#0B0B23; --bg-2:#12122E; --bg-3:#04040E;
+    --fg:#F4F5FF; --fg-soft:#C7CAE8; --fg-mute:#8A8FB5;
+    --line:rgba(255,255,255,.10); --line-hi:rgba(255,255,255,.18); --line-hover:rgba(255,255,255,.28);
+    --glass:rgba(255,255,255,.06); --glass-hi:rgba(255,255,255,.10); --row-hover:rgba(255,255,255,.04);
+    --cyan:#22D3EE; --blue:#6366F1; --violet:#8B5CF6; --magenta:#EC4899; --amber:#F59E0B; --mint:#34D399; --danger:#F87171;
+    --cyan-bg:rgba(34,211,238,.10); --cyan-line:rgba(34,211,238,.40);
+    --violet-bg:rgba(139,92,246,.15); --violet-line:rgba(139,92,246,.40);
+    --mint-bg:rgba(52,211,153,.12); --mint-line:rgba(52,211,153,.35);
+    --amber-bg:rgba(245,158,11,.08); --amber-line:rgba(245,158,11,.32);
+    --magenta-bg:rgba(236,72,153,.08); --magenta-line:rgba(236,72,153,.35);
+    --danger-bg:rgba(248,113,113,.08); --danger-line:rgba(248,113,113,.38);
+    --well:rgba(7,7,26,.35);
+    --selected:linear-gradient(90deg,rgba(139,92,246,.18),rgba(139,92,246,.04));
+    --tab-on:linear-gradient(135deg,rgba(99,102,241,.30),rgba(139,92,246,.25));
+    --dialog:linear-gradient(180deg,rgba(18,18,46,.97),rgba(11,11,35,.98));
+    --cta:linear-gradient(135deg,var(--blue) 0%,var(--violet) 50%,var(--magenta) 100%);
+    --shadow-soft:0 1px 0 rgba(255,255,255,.06) inset,0 8px 32px rgba(0,0,0,.45);
+    --shadow-pop:0 20px 60px rgba(99,102,241,.25),0 4px 12px rgba(0,0,0,.35);
+    --shadow-cta:0 10px 30px rgba(99,102,241,.45),0 0 0 1px rgba(255,255,255,.10) inset;
+    --ease:cubic-bezier(.2,.8,.2,1);
+    --bar:52px;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; overflow-x:clip; }
+  body { font-family:'Inter',system-ui,-apple-system,sans-serif; font-size:14px; line-height:1.5; color:var(--fg); background:var(--bg-0); -webkit-font-smoothing:antialiased; }
+  button,input,select { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  h1,h2,p,dl,dd { margin:0; }
+  b { font-weight:600; color:var(--fg); }
+  svg { flex:none; display:block; }
+  [hidden] { display:none !important; }
+  /* Appears instantly, 2px solid cyan. The shipped focusRing glow alone is too faint on this background. */
+  :focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+
+  /* Reviewer bar, outside the app frame */
+  .review { position:sticky; top:0; z-index:30; height:var(--bar); display:flex; align-items:center; gap:8px; padding:0 16px; background:var(--fg); color:var(--bg-1); }
+  .review label { font-size:13px; font-weight:600; white-space:nowrap; }
+  .review select { flex:1 1 auto; min-width:0; max-width:460px; height:36px; padding:0 8px; border-radius:8px; border:1px solid var(--fg-mute); background:var(--fg); }
+  .review button { flex:none; height:36px; padding:0 12px; border-radius:8px; border:1px solid var(--fg-mute); background:transparent; font-size:13px; font-weight:600; white-space:nowrap; }
+  .review button:hover { background:var(--fg-soft); }
+  .review button:active { background:var(--fg-mute); }
+  .review :focus-visible { outline-color:var(--blue); }
+  .review .push { margin-left:auto; }
+  @media (max-width:640px){ .review label,.review .push { display:none; } }
+  .embed .review { display:none; }
+  .embed { --bar:0px; }
+  #phone { display:block; width:375px; height:780px; margin:24px auto; border:1px solid var(--line-hi); background:var(--bg-0); }
+
+  /* App frame */
+  #frame { position:relative; min-height:calc(100vh - var(--bar)); isolation:isolate; }
+  #frame::before { content:""; position:fixed; inset:0; z-index:-1; background:
+    radial-gradient(60% 50% at 12% 10%,rgba(99,102,241,.45),transparent 60%),
+    radial-gradient(45% 40% at 88% 18%,rgba(34,211,238,.35),transparent 60%),
+    radial-gradient(55% 45% at 75% 92%,rgba(236,72,153,.32),transparent 60%),
+    radial-gradient(50% 40% at 18% 80%,rgba(139,92,246,.32),transparent 60%),
+    linear-gradient(180deg,var(--bg-0),var(--bg-1) 60%,var(--bg-3)); }
+  .topbar { height:64px; padding:0 28px; display:flex; align-items:center; gap:24px; border-bottom:1px solid var(--line); background:rgba(7,7,26,.55); backdrop-filter:blur(20px) saturate(1.2); }
+  .brand { display:flex; align-items:center; gap:12px; font-size:18px; font-weight:700; }
+  .mark { width:32px; height:32px; border-radius:10px; display:grid; place-items:center; background:linear-gradient(135deg,var(--cyan),var(--violet) 60%,var(--magenta)); }
+  .nav { display:flex; gap:4px; min-width:0; overflow-x:auto; padding:4px; }
+  .nav a { padding:8px 14px; border-radius:8px; border:1px solid transparent; color:var(--fg-mute); font-weight:500; text-decoration:none; white-space:nowrap; }
+  .nav a:hover { color:var(--fg); }
+  .nav a[aria-current] { color:var(--fg); background:var(--glass); border-color:var(--line-hi); }
+  main { max-width:1280px; margin:0 auto; padding:28px; display:grid; grid-template-columns:minmax(0,1fr); gap:24px; }
+  .head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px; }
+  .head > div { min-width:0; max-width:100%; }
+  h1 { font-size:32px; font-weight:700; line-height:1.1; letter-spacing:-.025em; }
+  .sub { margin-top:6px; color:var(--fg-mute); overflow-wrap:anywhere; }
+  .sub em { font-style:normal; font-weight:600; color:var(--cyan); }
+  .panel { min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:20px; background:var(--glass); box-shadow:var(--shadow-soft); backdrop-filter:blur(20px) saturate(1.15); }
+  .micro { font-size:11px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--fg-mute); }
+  .trunc { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; flex:none; height:44px; padding:0 18px; border-radius:12px; border:1px solid var(--line-hi); background:var(--glass); font-weight:600; white-space:nowrap; transition:background-color .18s var(--ease),border-color .18s var(--ease); }
+  .btn:hover { background:var(--glass-hi); border-color:var(--line-hover); }
+  .btn:active { background:var(--line-hi); }
+  .btn.sm { height:34px; padding:0 12px; border-radius:10px; font-size:13px; }
+  .btn.cta { border:0; color:var(--fg); background:var(--cta); background-size:200% 200%; box-shadow:var(--shadow-cta); }
+  .btn.cta:active { filter:brightness(.92); }
+  .btn.bad { color:var(--magenta); background:var(--magenta-bg); border-color:var(--magenta-line); }
+  .btn.bad:hover { background:rgba(236,72,153,.16); }
+  .btn:disabled { opacity:.5; cursor:not-allowed; box-shadow:none; }
+  .btn:disabled:hover { background:var(--glass); border-color:var(--line-hi); }
+  .btn.cta:disabled:hover { background:var(--cta); background-size:200% 200%; }
+  .btn.bad:disabled:hover { background:var(--magenta-bg); border-color:var(--magenta-line); }
+  .spin { width:14px; height:14px; border-radius:50%; border:2px solid var(--line-hover); border-top-color:var(--fg); animation:spin .7s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce){ *,*::before { transition:none !important; } .spin { animation-duration:2.4s; } }
+
+  .tile { flex:none; width:22px; height:22px; border-radius:7px; display:grid; place-items:center; border:1px solid var(--line-hi); background:var(--glass-hi); color:var(--fg-soft); }
+  .tile.isme { border:0; color:var(--fg); background:conic-gradient(from 180deg,var(--cyan),var(--blue),var(--violet),var(--magenta),var(--cyan)); }
+  .tile.medioa2 { color:var(--violet); background:var(--violet-bg); border-color:var(--violet-line); }
+  .tile.rainy { color:var(--cyan); background:var(--cyan-bg); border-color:var(--cyan-line); }
+  .apps { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:14px; }
+  .app { display:flex; align-items:center; gap:10px; max-width:240px; height:44px; padding:0 14px; border-radius:12px; border:1px solid var(--line-hi); background:var(--glass); color:var(--fg-mute); text-align:left; line-height:1.2; }
+  .app:hover { color:var(--fg); }
+  .app:active { background:var(--glass-hi); }
+  .app[aria-pressed=true] { color:var(--fg); border-color:var(--violet-line); background:var(--tab-on); }
+  .app span { min-width:0; } .app .c { display:block; font-size:13px; font-weight:600; } .app .n { display:block; max-width:140px; font-size:11px; color:var(--fg-mute); }
+  .lock { color:var(--amber); }
+  .banner { display:flex; gap:10px; margin:0 14px 14px; }
+
+  .grid { display:grid; grid-template-columns:300px minmax(0,1fr); gap:20px; align-items:start; }
+  @media (max-width:767px){ .grid { grid-template-columns:minmax(0,1fr); } }
+  .rail-h,.rail-f { padding:13px 18px; }
+  .rail-h { border-bottom:1px solid var(--line); }
+  .rail-f { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--fg-mute); }
+  .role { width:100%; display:flex; align-items:center; gap:13px; padding:14px 18px; text-align:left; background:transparent; border:0; border-bottom:1px solid var(--line); border-left:2px solid transparent; }
+  .role:hover,.role:active { background:var(--row-hover); }
+  .role[aria-current] { background:var(--selected); border-left-color:var(--violet); }
+  .role:focus-visible { outline-offset:-3px; }
+  .role .m { flex:1; min-width:0; line-height:1.3; }
+  .role .r1 { display:flex; align-items:center; gap:7px; min-width:0; font-weight:600; }
+  .role .d { display:block; font-size:12px; color:var(--fg-mute); }
+  .ico { flex:none; width:36px; height:36px; border-radius:11px; display:grid; place-items:center; border:1px solid var(--line-hi); color:var(--amber); background:rgba(245,158,11,.12); }
+  .ico.lg { width:44px; height:44px; border-radius:13px; }
+  .ico.violet { color:var(--violet); background:var(--violet-bg); } .ico.cyan { color:var(--cyan); background:var(--cyan-bg); } .ico.mint { color:var(--mint); background:var(--mint-bg); }
+  .pill { flex:none; display:inline-flex; align-items:center; padding:3px 11px; border-radius:99px; border:1px solid var(--line-hi); background:var(--glass); color:var(--fg-soft); font-size:12px; font-weight:500; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .pill.custom { color:var(--amber); border-color:var(--amber-line); background:var(--amber-bg); }
+  /* Cyan: amber already means custom/locked, mint means active/success. */
+  .badge-default { color:var(--cyan); border-color:var(--cyan-line); background:var(--cyan-bg); }
+  .role .badge-default { padding:1px 8px; font-size:11px; }
+
+  .dh { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding:18px 20px; border-bottom:1px solid var(--line); }
+  .dh .t { flex:1 1 220px; min-width:0; line-height:1.3; }
+  .dh h2 { display:flex; align-items:center; gap:8px; min-width:0; font-size:17px; font-weight:700; }
+  .dh .id { margin-top:3px; font-size:12px; color:var(--fg-mute); }
+  .acts { display:flex; gap:10px; }
+
+  /* NEW: default-role strip */
+  .strip { display:flex; align-items:center; gap:20px; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--well); }
+  .strip .x { min-width:0; max-width:72ch; overflow-wrap:anywhere; }
+  .strip .btn { margin-left:auto; }
+  .strip .h { font-size:13px; font-weight:600; }
+  .strip .p { margin-top:2px; font-size:13px; color:var(--fg-mute); }
+  .strip .why { display:flex; gap:7px; margin-top:6px; font-size:12px; color:var(--amber); }
+  .strip .why svg { margin-top:2px; }
+  .strip .p b { color:var(--fg-soft); }
+  @media (max-width:767px){
+    main { padding:20px 16px; } .topbar { padding:0 16px; gap:12px; }
+    .strip { flex-direction:column; align-items:stretch; gap:12px; } .strip .btn { margin-left:0; }
+    .strip .btn.sm,.dh .btn.sm { height:44px; }
+  }
+
+  .tabs { display:flex; gap:4px; padding:0 14px; border-bottom:1px solid var(--line); overflow-x:auto; }
+  .tab { flex:none; display:flex; align-items:center; gap:8px; padding:13px 14px; border:0; border-bottom:2px solid transparent; background:none; color:var(--fg-mute); font-weight:500; white-space:nowrap; }
+  .tab:hover,.tab:active { color:var(--fg); } .tab.on { color:var(--fg); border-color:var(--violet); }
+  .tab:focus-visible { outline-offset:-4px; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; min-width:620px; border-collapse:collapse; }
+  th { padding:12px 18px; text-align:left; border-bottom:1px solid var(--line); }
+  td { padding:13px 18px; border-bottom:1px solid var(--line); }
+  tr:last-child td { border-bottom:0; }
+  th.c,td.c { width:84px; padding-inline:8px; text-align:center; }
+  td small { display:block; font-size:11px; color:var(--fg-mute); }
+  .cb { display:inline-grid; place-items:center; width:18px; height:18px; border-radius:5px; border:1px solid var(--line-hi); background:var(--glass); color:var(--fg); vertical-align:middle; }
+  .cb.on { border-color:var(--violet); background:linear-gradient(135deg,var(--blue),var(--violet)); }
+  .ro .cb { opacity:.55; }
+
+  /* Dialog */
+  .veil { position:fixed; inset:var(--bar) 0 0; z-index:20; display:grid; grid-template-columns:minmax(0,1fr); place-items:center; padding:16px; overflow-y:auto; background:rgba(4,4,14,.70); backdrop-filter:blur(10px); }
+  .dlg { width:480px; max-width:100%; min-width:0; border-radius:20px; border:1px solid var(--line-hi); background:var(--dialog); box-shadow:var(--shadow-pop); }
+  .dlg.wide { width:560px; }
+  .dlg > header { display:flex; align-items:center; gap:12px; padding:16px 20px; border-bottom:1px solid var(--line); }
+  .dlg h2 { flex:1; min-width:0; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+  .dlg .body { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; padding:20px; color:var(--fg-soft); overflow-wrap:anywhere; }
+  .dlg footer { display:flex; justify-content:flex-end; gap:10px; padding:16px 20px; border-top:1px solid var(--line); }
+  .x-btn { width:32px; height:32px; display:grid; place-items:center; border:0; border-radius:9px; background:none; color:var(--fg-mute); }
+  .x-btn:hover,.x-btn:active { background:var(--glass); color:var(--fg); }
+  .perms .cap { margin-bottom:8px; font-size:13px; font-weight:500; }
+  .perms dl { max-height:184px; overflow-y:auto; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+  .perms dl > div { display:grid; grid-template-columns:minmax(0,130px) minmax(0,1fr); gap:12px; padding:8px 0; font-size:13px; }
+  .perms dl > div + div { border-top:1px solid var(--line); }
+  .perms dt { color:var(--fg-mute); } .perms dd { color:var(--fg); }
+  .note { display:flex; align-items:flex-start; gap:8px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--glass); font-size:12px; color:var(--fg-mute); }
+  .note svg { margin-top:2px; }
+  .notice { color:var(--fg-soft); border-color:var(--amber-line); background:var(--amber-bg); } .notice svg { color:var(--amber); }
+  .fail { color:var(--fg-soft); border-color:var(--danger-line); background:var(--danger-bg); } .fail svg { color:var(--danger); }
+
+  /* Invite dialog (existing) */
+  .lab { display:block; margin-bottom:8px; font-size:13px; font-weight:500; }
+  .field { width:100%; min-width:0; height:44px; padding:0 14px; border-radius:12px; border:1px solid var(--line-hi); background:var(--glass); color:var(--fg); }
+  .field:hover { border-color:var(--line-hover); } .field::placeholder { color:var(--fg-mute); opacity:1; }
+  .field:disabled { opacity:.5; cursor:not-allowed; }
+  select.field { appearance:none; padding-right:32px; text-overflow:ellipsis; background:var(--glass) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238A8FB5' stroke-width='2'><path d='m6 9 6 6 6-6'/></svg>") right 12px center no-repeat; }
+  .field option { background:var(--bg-2); color:var(--fg); }
+  .rows { display:grid; gap:10px; }
+  .row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px; gap:12px; }
+  .row .btn { padding:0; color:var(--fg-mute); }
+  .add { justify-self:start; margin-top:16px; height:40px; color:var(--fg); border:1px dashed var(--violet-line); background:rgba(139,92,246,.08); font-size:13px; }
+  .gets { margin-top:16px; padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:var(--well); }
+  .chips { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .chip { max-width:100%; padding:3px 9px; border-radius:99px; border:1px solid var(--line-hi); background:var(--glass); font-size:12px; font-weight:600; }
+  .chip i { font-style:normal; font-weight:500; color:var(--fg-mute); }
+  .chip.medioa2 { color:var(--cyan); border-color:var(--cyan-line); background:var(--cyan-bg); } .chip.rainy { color:var(--mint); border-color:var(--mint-line); background:var(--mint-bg); }
+  /* NEW: plain text on purpose. It wraps as a sentence, so there is no second row of badges. */
+  .also { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); font-size:12px; color:var(--fg-mute); }
+  .also b { font-weight:500; color:var(--fg-soft); }
+  .who { padding:14px 18px; display:flex; gap:16px; border-bottom:1px solid var(--line); } .who:last-child { border:0; } .who span:first-child { flex:1; }
+
+  .toast { position:fixed; right:16px; bottom:16px; z-index:25; display:flex; align-items:center; gap:10px; max-width:calc(100vw - 32px); padding:12px 16px; border-radius:12px; border:1px solid var(--mint-line); background:var(--bg-2); font-size:13px; overflow-wrap:anywhere; }
+  .toast svg { color:var(--mint); }
+</style>
+</head>
+<body>
+
+<div class="review" id="review">
+  <label for="state">State</label>
+  <select id="state"></select>
+  <button id="prev">Prev</button><button id="next">Next</button>
+  <button class="push" id="phone-btn" aria-pressed="false">View at 375px</button>
+</div>
+
+<div id="frame"></div>
+<div id="layer"></div>
+<div id="toast" role="status"></div>
+
+<script>
+/* ---------- fixtures, shaped like RoleListItem + RoleDetailResponse ---------- */
+const FULL = { object:['read','create','update','delete','share'], bucket:['read','create','update','delete'], storage:['read','rotate_key'] };
+const LONG_APP = 'regional-media-archive-and-distribution';
+const LONG_ROLE = 'external-contractor-read-only-reviewer-southeast-asia';
+const APPS = {
+  isme:    { name:'isme', icon:'layers', catalog:{ user:['read','create','update','delete','verify'], role:['read','create','update','delete','assign'], session:['read','delete'] }, roles:[
+    { code:'admin', desc:'Full access to every resource', members:2, system:true, perms:{ user:['read','create','update','delete','verify'], role:['read','create','update','delete','assign'], session:['read','delete'] } },
+    { code:'member', desc:'Standard signed-in user', members:21, system:true, perms:{ session:['read'] } },
+    { code:'viewer', desc:'Read-only access', members:3, system:true, perms:{ user:['read'], role:['read'], session:['read'] } } ] },
+  medioa2: { name:'Medioa Storage', icon:'cloud', catalog:FULL, roles:[
+    { code:'admin', desc:'Full access to every resource', members:1, perms:FULL },
+    { code:'editor', desc:'Upload and organise files', members:6, perms:{ object:['read','create','update'], bucket:['read'], storage:['read'] } },
+    { code:'uploader', desc:'Upload only, for partners', members:0, perms:{ object:['read','create'], bucket:['read'] } },
+    { code:'guest', desc:'', members:0, perms:{} } ] },
+  rainy:   { name:'Rainy', icon:'music', catalog:{ playlist:['read','create','update','delete'], station:['read'] }, roles:[
+    { code:'admin', desc:'Full access to every resource', members:1, perms:{ playlist:['read','create','update','delete'], station:['read'] } },
+    { code:'listener', desc:'Play stations and playlists', members:18, perms:{ playlist:['read'], station:['read'] } } ] },
+  [LONG_APP]: { name:'Regional Media Archive and Distribution Service', icon:'layers', catalog:FULL, roles:[
+    { code:'admin', desc:'Full access to every resource', members:1, perms:FULL },
+    { code:LONG_ROLE, desc:'Agency reviewers who may look at finished files but never change them', members:1204, perms:{ object:['read'], bucket:['read'] } },
+    { code:'internal-publishing-operations-and-scheduling', desc:'', members:3, perms:FULL } ] }
+};
+
+/* ---------- reviewer states ---------- */
+const EDIT = { a:'medioa2', r:'editor' };
+const STATES = [
+  ['none',          'Roles: no default yet',                     { ...EDIT }],
+  ['default',       'Roles: this role is the default',           { ...EDIT, d:'editor' }],
+  ['other',         'Roles: another role is the default',        { a:'medioa2', r:'uploader', d:'editor' }],
+  ['default-empty', 'Roles: the default has no permissions',     { a:'medioa2', r:'guest', d:'guest' }],
+  ['set',           'Set default: none exists',                  { ...EDIT, dlg:'set' }],
+  ['set-empty',     'Set default: role has no permissions',      { a:'medioa2', r:'guest', dlg:'set' }],
+  ['replace',       'Set default: replace the current one',      { a:'medioa2', r:'uploader', d:'editor', dlg:'set' }],
+  ['clear',         'Remove default',                            { ...EDIT, d:'editor', dlg:'clear' }],
+  ['saving',        'Saving',                                    { a:'medioa2', r:'uploader', d:'editor', dlg:'set', phase:'saving', hold:true }],
+  ['failed',        'Save failed, with retry',                   { a:'medioa2', r:'uploader', d:'editor', dlg:'set', phase:'failed' }],
+  ['admin',         'Not eligible: admin role',                  { a:'medioa2', r:'admin' }],
+  ['isme',          'Not eligible: isme app',                    { a:'isme', r:'member' }],
+  ['no-permission', 'Viewer without role:update',                { ...EDIT, d:'editor', ro:true }],
+  ['delete',        'Delete the current default role',           { a:'medioa2', r:'uploader', d:'uploader', dlg:'delete' }],
+  ['invite',        'Invite: other apps have defaults',          { d:'editor', dlg:'invite', rows:[['medioa2','admin']] }],
+  ['invite-covered','Invite: every default is overridden',       { d:'editor', dlg:'invite', rows:[['medioa2','admin'],['rainy','listener']] }],
+  ['invite-failed', 'Invite: defaults could not load',           { d:'editor', dlg:'invite', rows:[['medioa2','admin']], defErr:true }],
+  ['long',          'Long app and role names',                   { a:LONG_APP, r:LONG_ROLE, long:LONG_ROLE }],
+  ['long-replace',  'Long names in the confirmation',            { a:LONG_APP, r:'internal-publishing-operations-and-scheduling', long:LONG_ROLE, dlg:'set' }],
+  ['long-invite',   'Long names in the invite dialog',           { d:'editor', long:LONG_ROLE, dlg:'invite', rows:[['medioa2','admin']] }],
+];
+
+const P = {
+  lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', plus:'<path d="M12 5v14M5 12h14"/>', x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>', warn:'<path d="m12 3 10 18H2Z"/><path d="M12 10v4M12 17.5h.01"/>', check:'<path d="m5 12 5 5 9-10"/>',
+  pencil:'<path d="M4 20h4L19 9l-4-4L4 16Z"/>', trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>', key:'<circle cx="8" cy="16" r="4"/><path d="m11 13 9-9M16 8l3 3"/>',
+  book:'<path d="M5 4v16M9 4v16M14 5l4 15"/>', users:'<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6"/>',
+  user:'<circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/>', eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  wrench:'<path d="M15 3a6 6 0 0 0-5 8l-7 7 3 3 7-7a6 6 0 0 0 8-5l-4 1-2-2Z"/>', shield:'<path d="M12 3 4 6v6c0 5 4 8 8 9 4-1 8-4 8-9V6Z"/><path d="m9 12 2 2 4-4"/>',
+  layers:'<path d="m12 3 9 5-9 5-9-5ZM3 13l9 5 9-5"/>', cloud:'<path d="M17 19H8a6 6 0 1 1 6-8h3a4 4 0 0 1 0 8Z"/>', music:'<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  invite:'<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>', link:'<path d="M9 15l6-6M11 6l2-2a5 5 0 0 1 7 7l-2 2M13 18l-2 2a5 5 0 0 1-7-7l2-2"/>'
+};
+const ic = (n, s = 14) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
+const $ = (id) => document.getElementById(id);
+const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+const count = (perms) => Object.values(perms).flat().length;
+
+let S, timer;
+const role = () => APPS[S.a].roles.find((r) => r.code === S.r);
+const visibleApps = () => Object.keys(APPS).filter((a) => a !== LONG_APP || S.long);
+const tile = (a) => `<span class="tile ${a}">${ic(APPS[a].icon, 12)}</span>`;
+const roleIcon = (r, big) => { const k = r.system ? { admin:['violet','shield'], member:['cyan','user'], viewer:['mint','eye'] }[r.code] : ['','wrench'];
+  return `<span class="ico ${k[0]} ${big ? 'lg' : ''}">${ic(k[1], big ? 20 : 16)}</span>`; };
+
+/* ---------- NEW: default-role strip ----------
+   Visible for every role. Reasons are visible text, never tooltip-only. */
+function strip(r) {
+  const a = S.a, d = S.def[a], isDef = d === r.code, app = `<b>${a}</b>`;
+  let h, p, why = '', btn = 'Set as default', off = false, act = 'open-set';
+  if (a === 'isme') { h = 'Can’t be a default role'; p = 'isme is a system-managed app. Its roles are only given explicitly, in an invitation or by an admin.'; off = true; }
+  else if (r.code === 'admin') { h = 'Can’t be a default role'; p = `The admin role of ${app} is only given explicitly, in an invitation or by an admin.`; off = true; }
+  else if (isDef) {
+    h = 'Default role for new users'; btn = 'Remove default'; act = 'open-clear';
+    p = `New users get this role in ${app} when they accept an invitation, unless the invitation gives them another role here.`;
+    if (!count(r.perms)) why = 'This role has no permissions, so it gives new users no access.';
+  } else { h = 'Not the default role'; p = d ? `New users currently get <b>${d}</b> in ${app}.` : `${app} has no default. New users get no role here unless their invitation includes one.`; }
+  if (S.ro && !off) { off = true; why = 'You don’t have permission to change the default role.'; }
+  return `<section class="strip" aria-label="Default role">
+    <div class="x" id="why"><p class="h">${h}</p><p class="p">${p}</p>${why ? `<p class="why">${ic(S.ro ? 'lock' : 'warn', 13)}<span>${why}</span></p>` : ''}</div>
+    <button class="btn sm" data-act="${act}" aria-describedby="why" ${off ? 'disabled' : ''}>${off ? ic('lock', 13) : ''}${btn}</button>
+  </section>`;
+}
+
+function rolesPage() {
+  const a = S.a, app = APPS[a], r = role(), sys = a === 'isme', CRUD = ['read','create','update','delete'];
+  const dis = S.ro ? 'disabled title="You don’t have permission"' : '';
+  return `<div class="head"><div><h1>Roles &amp; Permissions</h1><p class="sub">App-owned RBAC · roles &amp; permissions belong to an app_service · managing <em>${a}</em></p></div>
+      <button class="btn cta" ${sys || S.ro ? 'disabled' : ''}>${ic(sys ? 'lock' : 'plus', 16)} New role</button></div>
+    <section class="panel"><div class="apps"><span class="micro">App</span>${visibleApps().map((k) => `
+      <button class="app" data-act="app" data-v="${k}" aria-pressed="${k === a}" title="${k}">${tile(k)}<span><span class="c trunc">${k}</span><span class="n trunc">${APPS[k].name}</span></span>${k === 'isme' ? `<span class="lock">${ic('lock', 12)}</span>` : ''}</button>`).join('')}</div>
+      ${sys ? `<div class="note notice banner">${ic('lock')}<span><b>System-managed app.</b> isme's own roles and its permissions are seeded and read-only here. You can still assign these roles to users — only the role &amp; permission definitions are locked.</span></div>` : ''}</section>
+    <div class="grid">
+      <section class="panel" aria-label="Roles"><div class="rail-h micro">Roles</div>${app.roles.filter((x) => `${a}/${x.code}` !== S.gone).map((x) => `
+        <button class="role" data-act="role" data-v="${x.code}" ${x === r ? 'aria-current="true"' : ''}>${roleIcon(x)}
+          <span class="m"><span class="r1"><span class="trunc" title="${x.code}">${x.code}</span>${x.system ? ic('lock', 12) : ''}${S.def[a] === x.code ? '<span class="pill badge-default">default</span>' : ''}</span>
+          <span class="d trunc">${x.desc || 'custom'}</span></span><span class="pill" aria-label="${plural(x.members, 'member')}">${x.members.toLocaleString('en-US')}</span></button>`).join('')}
+        <div class="rail-f">${ic('info', 13)} system roles seeded · immutable</div></section>
+      <section class="panel" aria-label="Role detail">
+        <div class="dh">${roleIcon(r, true)}<div class="t"><h2><span class="trunc" title="${r.code}">${r.code}</span><span class="pill ${r.system ? '' : 'custom'}">${r.system ? 'system' : 'custom'}</span>${S.def[a] === r.code ? '<span class="pill badge-default">default</span>' : ''}</h2>
+          <p class="id trunc">role_id · 01J9X4T7QK2M</p></div>
+          ${sys ? '' : `<div class="acts"><button class="btn sm" ${dis}>${ic('pencil', 13)} Rename</button>
+            <button class="btn sm bad" data-act="open-delete" ${dis || (r.members ? `disabled title="Role has ${plural(r.members, 'member')} — reassign them first"` : '')}>${ic('trash', 13)} Delete</button></div>`}</div>
+        ${strip(r)}
+        <div class="tabs"><button class="tab on">${ic('key')} Permissions</button><button class="tab">${ic('book')} Permission catalog</button><button class="tab">${ic('users')} Members <span class="pill">${r.members.toLocaleString('en-US')}</span></button></div>
+        <div class="scroll ${sys || S.ro ? 'ro' : ''}" tabindex="0" role="region" aria-label="Permission matrix"><table><thead><tr><th class="micro">Resource</th>${CRUD.map((c) => `<th class="micro c">${c}</th>`).join('')}<th class="micro">Special</th></tr></thead><tbody>
+          ${Object.entries(app.catalog).map(([res, acts]) => { const has = (x) => (r.perms[res] || []).includes(x), box = (x) => `<span class="cb ${has(x) ? 'on' : ''}" role="img" aria-label="${x}: ${has(x) ? 'granted' : 'not granted'}">${has(x) ? ic('check', 12) : ''}</span>`;
+            return `<tr><td>${res[0].toUpperCase() + res.slice(1)}<small>${res}</small></td>${CRUD.map((c) => `<td class="c">${acts.includes(c) ? box(c) : '—'}</td>`).join('')}<td>${acts.filter((x) => !CRUD.includes(x)).map((x) => `<span class="pill">${box(x)}&nbsp; ${x}</span>`).join('')}</td></tr>`; }).join('')}
+        </tbody></table></div>
+      </section></div>`;
+}
+
+function usersPage() {
+  return `<div class="head"><div><h1>Users</h1><p class="sub">Accounts and invitations</p></div><button class="btn cta" data-act="open-invite">${ic('invite', 16)} Invite user</button></div>
+    <section class="panel">${[['Linh Dang','medioa2: editor'],['Marcus Oyelaran','rainy: listener'],['Hana Suzuki','isme: member']].map(([n, r]) => `<div class="who"><span>${n}</span><span class="sub">${r}</span></div>`).join('')}</section>`;
+}
+
+/* ---------- dialogs ---------- */
+function dialog() {
+  if (S.dlg === 'invite') return inviteDialog();
+  const a = S.a, r = role(), cur = S.def[a], busy = S.phase === 'saving', failed = S.phase === 'failed', n = count(r.perms);
+  const fail = failed ? `<div class="note fail" role="alert">${ic('warn')}<span><b>Couldn’t save the default role.</b> The server didn’t respond. Check your connection and try again.</span></div>` : '';
+  const foot = (label, cls) => `<footer><button class="btn" data-act="close" ${busy ? 'disabled' : ''}>Cancel</button><button class="btn ${cls}" data-act="confirm" ${busy ? 'disabled aria-busy="true"' : ''}>${busy ? '<span class="spin"></span> Saving…' : failed ? 'Try again' : label}</button></footer>`;
+  let title, body, f;
+  if (S.dlg === 'set') {
+    const rep = cur && cur !== r.code;
+    title = `${rep ? 'Replace' : 'Set'} default role for ${a}`;
+    body = `<p>${rep ? `<b>${r.code}</b> replaces <b>${cur}</b> as the default role.` : `<b>${r.code}</b> becomes the default role.`} New users get it when they accept an invitation, unless the invitation gives them another role in this app.</p>
+      ${n ? `<div class="perms"><p class="cap" id="cap">New users will get ${plural(n, 'permission')}</p><dl tabindex="0" aria-labelledby="cap">${Object.entries(r.perms).map(([k, v]) => `<div><dt>${k}</dt><dd>${v.join(', ')}</dd></div>`).join('')}</dl></div>`
+          : `<div class="note notice">${ic('warn')}<span><b>This role has no permissions.</b> As the default it gives new users no access. You can add permissions before or after.</span></div>`}
+      <div class="note">${ic('info')}<span>Existing users are not changed. Invitations already sent but not yet accepted are included.</span></div>${fail}`;
+    f = foot(rep ? 'Replace default' : 'Set as default', 'cta');
+  } else if (S.dlg === 'clear') {
+    title = `Remove default role for ${a}`;
+    body = `<p><b>${a}</b> will have no default role. New users will get no role here unless their invitation includes one.</p>
+      <div class="note">${ic('info')}<span>Existing users keep <b>${r.code}</b>. The role itself is not deleted.</span></div>${fail}`;
+    f = foot('Remove default', 'cta');
+  } else {
+    /* Existing dialog and copy. Only the .notice block is new, shown when the role is the default. */
+    title = `Delete role ${r.code}`;
+    body = `<p>This soft-deletes the role. The backend rejects the delete while members still hold it — reassign them first.</p>
+      ${cur === r.code ? `<div class="note notice">${ic('warn')}<span><b>This is the default role for ${a}.</b> After you delete it, the app has no default and new users get no role here unless their invitation includes one.</span></div>` : ''}`;
+    f = foot(`${ic('trash')} Delete role`, 'bad');
+  }
+  return `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><header><h2 id="dt">${title}</h2></header><div class="body">${body}</div>${f}</div>`;
+}
+
+/* ---------- NEW: the .also line ----------
+   defaults of active apps, minus every app that already has a complete explicit row */
+function alsoLine() {
+  if (S.defErr) return '<p class="also">Couldn’t load default roles. They still apply when the invitation is accepted.</p>';
+  const taken = new Set(S.rows.filter((x) => x[1]).map((x) => x[0]));
+  const rest = visibleApps().filter((a) => S.def[a] && !taken.has(a));
+  /* on nothing left: render nothing, no "none" text */
+  return rest.length ? `<p class="also">Also gets the default role in other apps: ${rest.map((a) => `<b>${a}: ${S.def[a]}</b>`).join(', ')}. Checked again when they accept.</p>` : '';
+}
+function inviteDialog() {
+  const apps = visibleApps();
+  return `<div class="dlg wide" role="dialog" aria-modal="true" aria-labelledby="dt"><header><span class="ico cyan">${ic('invite', 16)}</span><h2 id="dt">Invite user</h2><button class="x-btn" data-act="close" aria-label="Close">${ic('x', 16)}</button></header>
+    <div class="body"><div><label class="lab" for="em">Email</label><input class="field" id="em" type="email" placeholder="name@example.com" value="priya.nair@example.com"></div>
+      <div><span class="lab">Roles to grant</span><div class="rows">${S.rows.map(([a, r], i) => `<div class="row">
+        <select class="field" data-k="app${i}" data-i="${i}" data-f="0" aria-label="App for assignment ${i + 1}">${apps.map((k) => `<option value="${k}" ${k === a ? 'selected' : ''}>${APPS[k].name} · ${k}</option>`).join('')}</select>
+        <select class="field" data-k="role${i}" data-i="${i}" data-f="1" aria-label="Role for assignment ${i + 1}">${APPS[a].roles.map((x) => `<option ${x.code === r ? 'selected' : ''}>${x.code}</option>`).join('')}</select>
+        <button class="btn" data-act="rm" data-v="${i}" aria-label="Remove assignment ${i + 1}" ${S.rows.length < 2 ? 'disabled' : ''}>${ic('x', 15)}</button></div>`).join('')}</div>
+        <button class="btn add" data-act="add" data-k="add">${ic('plus', 15)} Add assignment</button>
+        <div class="gets"><div class="chips"><span class="micro">Invitee will get</span>${S.rows.map(([a, r]) => `<span class="chip trunc ${a}"><i>${a}:</i> ${r}</span>`).join('')}</div><div role="status">${alsoLine()}</div></div></div>
+      <div class="note">${ic('info')}<span>No email is sent. You get a one-time link to share yourself · expires after 7 days</span></div></div>
+    <footer><button class="btn" data-act="close">Cancel</button><button class="btn cta">${ic('link', 15)} Create invite</button></footer></div>`;
+}
+
+/* ---------- render + interaction ---------- */
+const NAV = ['Overview','Users','Roles &amp; Permissions','App Services','Sessions','Settings'];
+function render(focus) {
+  const users = S.page === 'users';
+  $('frame').innerHTML = `<header class="topbar"><div class="brand"><span class="mark"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor"><circle cx="16" cy="10" r="3.6"/><rect x="12.4" y="16.4" width="7.2" height="9.6" rx="3.6"/></svg></span>isme</div>
+    <nav class="nav" aria-label="Primary">${NAV.map((n, i) => `<a href="#" ${i === (users ? 1 : 2) ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</nav></header><main>${users ? usersPage() : rolesPage()}</main>`;
+  $('layer').innerHTML = S.dlg ? `<div class="veil">${dialog()}</div>` : '';
+  $('frame').inert = !!S.dlg;
+  if (focus) document.querySelector(focus)?.focus({ preventScroll:true });
+}
+function toast(msg) { $('toast').innerHTML = msg ? `<div class="toast">${ic('check', 16)}<span>${msg}</span></div>` : ''; clearTimeout(toast.t); if (msg) toast.t = setTimeout(() => toast(''), 4000); }
+function close() { if (S.phase === 'saving') return; const back = S.dlg; S.dlg = null; S.phase = null; render(`[data-act="open-${back}"]:not(:disabled)`); }
+/* on confirm: request runs with the dialog open. Success closes it and shows the
+   existing toaster; failure keeps it open with an inline error and "Try again".
+   Cancel, Escape and outside click are ignored while saving. */
+function confirm() {
+  const kind = S.dlg; S.phase = 'saving'; render();
+  timer = setTimeout(() => {
+    const a = S.a, code = S.r;
+    if (kind === 'set') S.def[a] = code; else if (S.def[a] === code) delete S.def[a];
+    if (kind === 'delete') { S.gone = `${a}/${code}`; S.r = 'admin'; }
+    S.dlg = S.phase = null; render(kind === 'delete' ? '.role[aria-current]' : '.strip .btn');
+    toast(kind === 'set' ? `${code} is now the default role for ${a}` : kind === 'clear' ? `${a} no longer has a default role` : `Role ${code} deleted`);
+  }, 900);
+}
+function load(id) {
+  const st = STATES.find((s) => s[0] === id) || STATES[0], c = structuredClone(st[2]);
+  clearTimeout(timer); toast('');
+  S = { ...c, page: c.dlg === 'invite' ? 'users' : 'roles', a: c.a || 'medioa2', r: c.r || 'editor', def:{ rainy:'listener' } };
+  if (c.d) S.def.medioa2 = c.d; if (c.long) S.def[LONG_APP] = c.long;
+  $('state').value = st[0]; render(); scrollTo(0, 0);
+  if (!$('phone')) return; $('phone').src = `${location.pathname}?embed=1#${st[0]}`;
+}
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('.nav a'); if (link) { e.preventDefault(); return; }
+  if (e.target.classList.contains('veil')) return close();
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const v = b.dataset.v, act = b.dataset.act;
+  if (act === 'app') { S.a = v; S.r = APPS[v].roles[0].code; toast(''); render(`.app[aria-pressed=true]`); }
+  if (act === 'role') { S.r = v; render('.role[aria-current]'); }
+  if (act.startsWith('open-')) { S.dlg = act.slice(5); S.phase = null; S.rows ||= [['medioa2','admin']]; render('.dlg footer .btn, .dlg #em'); }
+  if (act === 'close') close();
+  if (act === 'confirm') confirm();
+  if (act === 'add') { S.rows.push(['medioa2','admin']); render('[data-k=add]'); }
+  if (act === 'rm') { S.rows.splice(+v, 1); render('[data-k=add]'); }
+});
+document.addEventListener('change', (e) => {
+  const t = e.target; if (t.id === 'state') { location.hash = t.value; return; }
+  if (!t.dataset.f) return;
+  const row = S.rows[t.dataset.i]; row[t.dataset.f] = t.value;
+  if (t.dataset.f === '0') row[1] = APPS[t.value].roles[0].code;
+  render(`[data-k=${t.dataset.k}]`);
+});
+document.addEventListener('keydown', (e) => {
+  if (!S.dlg) return;
+  if (e.key === 'Escape') return close();
+  if (e.key !== 'Tab') return;
+  const f = [...document.querySelectorAll('.dlg :is(button,select,input,[tabindex="0"]):not(:disabled)')]; if (!f.length) return;
+  if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+  else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+});
+$('state').innerHTML = STATES.map((s, i) => `<option value="${s[0]}">${i + 1}. ${s[1]}</option>`).join('');
+const step = (n) => { const i = STATES.findIndex((s) => s[0] === $('state').value); location.hash = STATES[(i + n + STATES.length) % STATES.length][0]; };
+$('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+$('phone-btn').onclick = (e) => {
+  const on = !$('phone'); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = on ? 'View full width' : 'View at 375px';
+  $('frame').hidden = $('layer').hidden = on;
+  if (on) { const f = document.createElement('iframe'); f.id = 'phone'; f.title = 'App at 375px'; f.src = `${location.pathname}?embed=1#${$('state').value}`; document.body.append(f); } else $('phone').remove();
+};
+if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');
+addEventListener('hashchange', () => load(location.hash.slice(1)));
+load(location.hash.slice(1));
+</script>
+</body>
+</html>

@@ -181,6 +181,14 @@ database needs `func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }` (see an
 skipping them — and `go test -short ./...` skips every database test. `db/history` tests
 the migrations themselves on empty databases (`pgtest.EmptyDB`).
 
+### Default role per app
+
+One live role per app may carry `roles.is_default` (partial unique index). Accepting an
+invitation grants it for every active app the invitation names no role in; existing users are
+never backfilled. ⚠️ `role` usecase `SetDefault` refuses any isme role and any `admin` role,
+and that guard is checked **only when the mark is set**. It holds because a role's `code` and
+`app_id` cannot change after create: an edit path for either must re-check it.
+
 ### External services
 
 `external/auth/services/` — outbound HTTP client (resty) for an external auth provider. Constants in `external/auth/constants/api.go`. Used by usecase layer, not repository.

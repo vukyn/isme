@@ -404,6 +404,7 @@ export const InviteUserDialog = ({ open, onOpenChange, onInvited, prefill }: Inv
 								<Field.Root invalid={!!assignmentError}>
 									<Field.Label {...FIELD_LABEL_PROPS}>Roles to grant</Field.Label>
 									<AppScopedRoleAssignments
+										showDefaultRoles
 										apps={apps}
 										value={assignments}
 										onChange={(next) => {

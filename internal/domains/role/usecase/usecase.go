@@ -148,6 +148,7 @@ func (u *usecase) GetDetail(ctx context.Context, id string) (models.RoleDetailRe
 		Icon:        role.Icon,
 		Color:       role.Color,
 		IsSystem:    role.IsSystem,
+		IsDefault:   role.IsDefault,
 		Permissions: permissionItems,
 	}, nil
 }
@@ -196,6 +197,55 @@ func (u *usecase) Delete(ctx context.Context, id string) error {
 	}
 
 	return u.roleRepo.SoftDelete(ctx, id)
+}
+
+// SetDefault marks a role as its app's default. A default role is handed to every
+// new user, so the isme app itself and admin roles can never carry the mark.
+func (u *usecase) SetDefault(ctx context.Context, id string) error {
+	// check role exists
+	role, err := u.roleRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if role.ID == "" {
+		return pkgErr.NotFound("role not found")
+	}
+
+	// privilege guard; role codes and owning apps are immutable after create
+	if role.AppID == roleConstants.APP_ID_ISME {
+		return pkgErr.Forbidden("isme system app roles cannot be default")
+	}
+	if role.Code == roleConstants.ROLE_CODE_ADMIN {
+		return pkgErr.Forbidden("admin role cannot be default")
+	}
+
+	// the owning app must exist
+	app, err := u.appServiceRepo.GetByID(ctx, role.AppID)
+	if err != nil {
+		return err
+	}
+	if app.ID == "" {
+		return pkgErr.InvalidRequest("app service not found")
+	}
+	// guard against the system app by code too (defense in depth)
+	if app.AppCode == roleConstants.APP_CODE_ISME {
+		return pkgErr.Forbidden("isme system app roles cannot be default")
+	}
+
+	return u.roleRepo.SetDefault(ctx, role.AppID, role.ID)
+}
+
+func (u *usecase) ClearDefault(ctx context.Context, id string) error {
+	// check role exists
+	role, err := u.roleRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if role.ID == "" {
+		return pkgErr.NotFound("role not found")
+	}
+
+	return u.roleRepo.ClearDefault(ctx, role.ID)
 }
 
 func (u *usecase) SetPermissions(ctx context.Context, id string, req models.SetPermissionsRequest) error {

@@ -203,6 +203,18 @@ func (f *fakeRoleRepository) CountMembersByRoleID(ctx context.Context, roleID st
 	return 0, nil
 }
 
+func (f *fakeRoleRepository) SetDefault(ctx context.Context, appID string, id string) error {
+	return nil
+}
+
+func (f *fakeRoleRepository) ClearDefault(ctx context.Context, id string) error {
+	return nil
+}
+
+func (f *fakeRoleRepository) ListDefaultsOfActiveApps(ctx context.Context) ([]roleEntity.Role, error) {
+	return nil, nil
+}
+
 func (f *fakeRoleRepository) AddMembers(ctx context.Context, roleID string, userIDs []string, appServiceID *string) error {
 	return nil
 }

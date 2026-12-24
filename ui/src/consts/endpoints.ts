@@ -49,6 +49,7 @@ export const API_ENDPOINTS = {
 	ROLES: "/api/v1/roles",
 	ROLE_DETAIL: (roleId: string) => `/api/v1/roles/${roleId}`,
 	ROLE_PERMISSIONS: (roleId: string) => `/api/v1/roles/${roleId}/permissions`,
+	ROLE_DEFAULT: (roleId: string) => `/api/v1/roles/${roleId}/default`,
 	ROLE_MEMBERS: (roleId: string) => `/api/v1/roles/${roleId}/members`,
 	ROLE_MEMBER_DETAIL: (roleId: string, userId: string) => `/api/v1/roles/${roleId}/members/${userId}`,
 	PERMISSIONS: "/api/v1/permissions",

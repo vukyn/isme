@@ -106,6 +106,36 @@ func DeleteRole(c fiber.Ctx) error {
 	return pkgHttp.OK(c, nil)
 }
 
+func SetDefaultRole(c fiber.Ctx) error {
+	ctn := pkgCtx.GetDiContainerRequestFromFiberCtx(c)
+
+	uc, err := idi.GetRoleUsecase(ctn)
+	if err != nil {
+		return pkgHttp.Err(c, err)
+	}
+
+	if err := uc.SetDefault(pkgCtx.NewContextFromFiberCtx(c), c.Params("roleID")); err != nil {
+		return pkgHttp.Err(c, err)
+	}
+
+	return pkgHttp.OK(c, nil)
+}
+
+func ClearDefaultRole(c fiber.Ctx) error {
+	ctn := pkgCtx.GetDiContainerRequestFromFiberCtx(c)
+
+	uc, err := idi.GetRoleUsecase(ctn)
+	if err != nil {
+		return pkgHttp.Err(c, err)
+	}
+
+	if err := uc.ClearDefault(pkgCtx.NewContextFromFiberCtx(c), c.Params("roleID")); err != nil {
+		return pkgHttp.Err(c, err)
+	}
+
+	return pkgHttp.OK(c, nil)
+}
+
 func SetRolePermissions(c fiber.Ctx) error {
 	ctn := pkgCtx.GetDiContainerRequestFromFiberCtx(c)
 

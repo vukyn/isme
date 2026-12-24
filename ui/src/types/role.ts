@@ -16,6 +16,8 @@ export interface RoleListItem {
 	/** Color palette key (allowlist in consts/appColors); empty = neutral fallback. */
 	color: string;
 	is_system: boolean;
+	/** New users of the owning app receive this role on accepting an invitation. */
+	is_default: boolean;
 	members_count: number;
 }
 
@@ -48,6 +50,8 @@ export interface RoleDetailResponse {
 	/** Color palette key (allowlist in consts/appColors); empty = neutral fallback. */
 	color: string;
 	is_system: boolean;
+	/** New users of the owning app receive this role on accepting an invitation. */
+	is_default: boolean;
 	permissions: PermissionItem[];
 }
 

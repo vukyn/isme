@@ -11,4 +11,5 @@ var Migrations = append(append(
 	[]pkgMigrate.Migration{BaselineMigration},
 	legacyMigrations...),
 	m035DeleteDatabaseBackupSchedule,
+	m036AddIsDefaultToRoles,
 )

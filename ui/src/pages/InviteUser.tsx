@@ -297,6 +297,7 @@ export const InviteUser = () => {
 						/>
 						<Box p="5" display="grid" gap="4">
 							<AppScopedRoleAssignments
+								showDefaultRoles
 								apps={apps}
 								value={assignments}
 								onChange={(next) => {
