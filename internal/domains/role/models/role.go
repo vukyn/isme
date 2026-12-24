@@ -237,6 +237,7 @@ type RoleListItem struct {
 	Icon         string `json:"icon"`
 	Color        string `json:"color"`
 	IsSystem     bool   `json:"is_system"`
+	IsDefault    bool   `json:"is_default"`
 	MembersCount int    `json:"members_count"`
 }
 
@@ -263,6 +264,7 @@ type RoleDetailResponse struct {
 	Icon        string           `json:"icon"`
 	Color       string           `json:"color"`
 	IsSystem    bool             `json:"is_system"`
+	IsDefault   bool             `json:"is_default"`
 	Permissions []PermissionItem `json:"permissions"`
 }
 

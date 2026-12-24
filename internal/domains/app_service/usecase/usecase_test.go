@@ -187,6 +187,14 @@ func (f *fakeRoleUsecase) ListMembers(ctx context.Context, id string, req roleMo
 	return roleModels.ListMembersResponse{}, nil
 }
 
+func (f *fakeRoleUsecase) SetDefault(ctx context.Context, id string) error {
+	return nil
+}
+
+func (f *fakeRoleUsecase) ClearDefault(ctx context.Context, id string) error {
+	return nil
+}
+
 func (f *fakeRoleUsecase) AddMembers(ctx context.Context, id string, req roleModels.AddMembersRequest) error {
 	return nil
 }

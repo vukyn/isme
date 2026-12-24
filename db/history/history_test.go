@@ -59,6 +59,7 @@ var frozenNames = []string{
 	"033_seed_invitation_cleanup_schedule",
 	"034_seed_unverified_user_cleanup_schedule",
 	"035_delete_database_backup_schedule",
+	"036_add_is_default_to_roles",
 }
 
 // productionApplied is how many leading entries production had recorded when
@@ -198,7 +199,7 @@ func TestFreshInstall(t *testing.T) {
 	}
 
 	// flags mapped to Go bools must be native booleans
-	for _, column := range [][2]string{{"users", "is_verified"}, {"roles", "is_system"}, {"schedule_config", "enabled"}} {
+	for _, column := range [][2]string{{"users", "is_verified"}, {"roles", "is_system"}, {"roles", "is_default"}, {"schedule_config", "enabled"}} {
 		var dataType string
 		if err := db.NewRaw(`SELECT data_type FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = ? AND column_name = ?`, column[0], column[1]).Scan(ctx, &dataType); err != nil {
@@ -305,15 +306,28 @@ func TestResetRoundTrip(t *testing.T) {
 	}
 }
 
+// rollbackThrough rolls back from the end of the history until the named
+// migration is no longer applied, so later additions do not break its test.
+func rollbackThrough(t *testing.T, db *bun.DB, name string) {
+	t.Helper()
+	position := slices.Index(migrationNames(), name)
+	if position < 0 {
+		t.Fatalf("unknown migration %q", name)
+	}
+	for range len(Migrations) - position {
+		if _, err := pkgMigrate.RollbackLast(db, Migrations); err != nil {
+			t.Fatalf("rollback: %v", err)
+		}
+	}
+}
+
 func Test035DownRestoresRow(t *testing.T) {
 	db := pgtest.EmptyDB(t)
 
 	if _, err := pkgMigrate.Run(db, Migrations); err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if _, err := pkgMigrate.RollbackLast(db, Migrations); err != nil {
-		t.Fatalf("rollback: %v", err)
-	}
+	rollbackThrough(t, db, "035_delete_database_backup_schedule")
 
 	row, ok := readSchedules(t, db)["database_backup"]
 	if !ok {
@@ -322,5 +336,76 @@ func Test035DownRestoresRow(t *testing.T) {
 	want := scheduleRow{JobKey: "database_backup", Enabled: false, Cron: "0 3 * * *", Params: `{"retain_count":10}`}
 	if row != want {
 		t.Errorf("restored row: got %+v, want %+v", row, want)
+	}
+}
+
+func hasIsDefault(t *testing.T, db *bun.DB) (column bool, index bool) {
+	t.Helper()
+	if err := db.NewRaw(`SELECT
+		EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'roles' AND column_name = 'is_default'),
+		EXISTS (SELECT 1 FROM pg_indexes
+			WHERE schemaname = 'public' AND indexname = 'roles_app_default_live_uidx')`).
+		Scan(context.Background(), &column, &index); err != nil {
+		t.Fatalf("inspect roles: %v", err)
+	}
+	return column, index
+}
+
+func Test036DefaultRoleUpDown(t *testing.T) {
+	db := pgtest.EmptyDB(t)
+	ctx := context.Background()
+
+	if _, err := pkgMigrate.Run(db, Migrations); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if column, index := hasIsDefault(t, db); !column || !index {
+		t.Fatalf("after up: column=%v index=%v, want both", column, index)
+	}
+
+	// nothing is opted in by the migration itself
+	defaults, err := db.NewSelect().TableExpr("roles").Where("is_default").Count(ctx)
+	if err != nil {
+		t.Fatalf("count defaults: %v", err)
+	}
+	if defaults != 0 {
+		t.Errorf("expected no default role after the migration, got %d", defaults)
+	}
+
+	insert := func(id, appID string, isDefault, deleted bool) error {
+		deletedAt := any(nil)
+		if deleted {
+			deletedAt = "2026-01-01 00:00:00+00"
+		}
+		_, err := db.ExecContext(ctx, `INSERT INTO roles (id, app_id, code, name, is_default, deleted_at)
+			VALUES (?, ?, ?, ?, ?, ?)`, id, appID, id, id, isDefault, deletedAt)
+		return err
+	}
+	if err := insert("deleted", "app_a", true, true); err != nil {
+		t.Fatalf("insert deleted default: %v", err)
+	}
+	if err := insert("live", "app_a", true, false); err != nil {
+		t.Errorf("a deleted default must not block a live one: %v", err)
+	}
+	if err := insert("plain", "app_a", false, false); err != nil {
+		t.Errorf("a role that is not default must be free: %v", err)
+	}
+	if err := insert("other-app", "app_b", true, false); err != nil {
+		t.Errorf("another app must have its own default: %v", err)
+	}
+	if err := insert("second", "app_a", true, false); err == nil {
+		t.Error("expected a second live default in the same app to be rejected")
+	}
+
+	rollbackThrough(t, db, "036_add_is_default_to_roles")
+	if column, index := hasIsDefault(t, db); column || index {
+		t.Fatalf("after down: column=%v index=%v, want neither", column, index)
+	}
+
+	if _, err := pkgMigrate.Run(db, Migrations); err != nil {
+		t.Fatalf("run after down: %v", err)
+	}
+	if column, index := hasIsDefault(t, db); !column || !index {
+		t.Fatalf("after re-up: column=%v index=%v, want both", column, index)
 	}
 }

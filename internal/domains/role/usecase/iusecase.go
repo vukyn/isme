@@ -17,6 +17,11 @@ type IUseCase interface {
 	Update(ctx context.Context, id string, req models.UpdateRequest) error
 	// Delete a role (rejected for system roles and roles with members)
 	Delete(ctx context.Context, id string) error
+	// Make a role the one every new user of its app receives, replacing the app's
+	// previous default (rejected for the isme app and for admin roles)
+	SetDefault(ctx context.Context, id string) error
+	// Stop granting a role by default; no-op when it is not the default
+	ClearDefault(ctx context.Context, id string) error
 	// Replace the permissions of a role
 	SetPermissions(ctx context.Context, id string, req models.SetPermissionsRequest) error
 	// List the permission catalog, filtered by owning app

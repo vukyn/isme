@@ -21,6 +21,10 @@ func SetupRoleRoutes(router fiber.Router) {
 	rRole.Put(constants.ROLE_ENDPOINT_DETAIL, rbac.RequirePermission(roleConstants.PERM_ROLE_UPDATE), UpdateRole)
 	rRole.Delete(constants.ROLE_ENDPOINT_DETAIL, rbac.RequirePermission(roleConstants.PERM_ROLE_DELETE), DeleteRole)
 	rRole.Put(constants.ROLE_ENDPOINT_PERMISSIONS, rbac.RequirePermission(roleConstants.PERM_ROLE_UPDATE), SetRolePermissions)
+	// the default role edits a role and decides what future users hold, so both
+	// permissions are required
+	rRole.Put(constants.ROLE_ENDPOINT_DEFAULT, rbac.RequirePermission(roleConstants.PERM_ROLE_UPDATE), rbac.RequirePermission(roleConstants.PERM_ROLE_ASSIGN), SetDefaultRole)
+	rRole.Delete(constants.ROLE_ENDPOINT_DEFAULT, rbac.RequirePermission(roleConstants.PERM_ROLE_UPDATE), rbac.RequirePermission(roleConstants.PERM_ROLE_ASSIGN), ClearDefaultRole)
 	rRole.Get(constants.ROLE_ENDPOINT_MEMBERS, rbac.RequirePermission(roleConstants.PERM_ROLE_READ), ListRoleMembers)
 	rRole.Post(constants.ROLE_ENDPOINT_MEMBERS, rbac.RequirePermission(roleConstants.PERM_ROLE_ASSIGN), AddRoleMembers)
 	rRole.Delete(constants.ROLE_ENDPOINT_MEMBER_DETAIL, rbac.RequirePermission(roleConstants.PERM_ROLE_ASSIGN), RemoveRoleMember)

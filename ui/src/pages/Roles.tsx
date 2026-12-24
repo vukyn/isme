@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Box, Button, Center, Dialog, Field, Flex, Grid, Heading, HStack, Input, Spinner, Table, Text } from "@chakra-ui/react";
 import {
@@ -18,6 +18,7 @@ import {
 	LuSearch,
 	LuShieldCheck,
 	LuTrash2,
+	LuTriangleAlert,
 	LuUser,
 	LuUsers,
 	LuWrench,
@@ -40,6 +41,10 @@ import {
 } from "@/apis";
 import { AppTile } from "@/components/AppTile";
 import { CreateRoleDialog } from "@/components/CreateRoleDialog";
+import { DefaultRoleDialog } from "@/components/DefaultRoleDialog";
+import type { DefaultRoleAction } from "@/components/DefaultRoleDialog";
+import { DefaultRoleNote } from "@/components/DefaultRoleNote";
+import { DefaultRoleStrip } from "@/components/DefaultRoleStrip";
 import { EditPermissionAppearanceDialog } from "@/components/EditPermissionAppearanceDialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -59,7 +64,7 @@ import { useUser } from "@/hooks/useUser";
 import { usePermissions } from "@/hooks/usePermissions";
 import { AppShell } from "@/layouts/AppShell";
 import type { AppService, PermissionItem, PermissionPair, RoleDetailResponse, RoleListItem, RoleMemberItem, UserListItem } from "@/types";
-import { formatDateOnly } from "@/utils";
+import { formatDateOnly, getDefaultRoleBlock, resolveSavedPermissions } from "@/utils";
 
 const MEMBERS_PAGE_SIZE = 8;
 
@@ -205,6 +210,15 @@ const PILL_BASE = {
 	borderColor: "border.strong",
 	bg: "bg.glass",
 	whiteSpace: "nowrap",
+} as const;
+
+/** "default" pill. Cyan: amber already means custom/locked, mint means active. */
+const DEFAULT_PILL_PROPS = {
+	...PILL_BASE,
+	flex: "none",
+	color: "aurora.cyan",
+	borderColor: "rgba(34,211,238,0.40)",
+	bg: "rgba(34,211,238,0.10)",
 } as const;
 
 /** Glass panel (mock .panel). */
@@ -410,6 +424,20 @@ const EmptyCatalogState = ({
 	</Center>
 );
 
+/** The role a default-role confirmation was opened for, captured at open time so
+ *  a reload behind the dialog cannot retarget it. */
+interface DefaultRoleTarget {
+	/** Changes on every open, which resets the dialog. */
+	openCount: number;
+	action: DefaultRoleAction;
+	roleId: string;
+	roleCode: string;
+	appId: string;
+	appCode: string;
+	replacedCode: string | null;
+	permissions: PermissionItem[];
+}
+
 export const Roles = () => {
 	const { user: currentUser } = useUser();
 	const { can } = usePermissions();
@@ -458,6 +486,12 @@ export const Roles = () => {
 	const [renameSaving, setRenameSaving] = useState(false);
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [deleting, setDeleting] = useState(false);
+
+	const [defaultRoleOpen, setDefaultRoleOpen] = useState(false);
+	const [defaultRoleTarget, setDefaultRoleTarget] = useState<DefaultRoleTarget | null>(null);
+	// Bumped by whatever makes an in-flight roles reload outdated (app switch, a
+	// newer default-role save).
+	const rolesReload = useRef(0);
 
 	// Add-permission dialog (create one or more resource:action pairs in the
 	// selected app's catalog). `permissionQueue` holds extra pairs staged via
@@ -539,6 +573,7 @@ export const Roles = () => {
 	useEffect(() => {
 		if (!selectedApp) return;
 		let active = true;
+		rolesReload.current += 1;
 		setLoading(true);
 		Promise.all([listRoles({ app_code: selectedApp.app_code }), listPermissions({ app_code: selectedApp.app_code })])
 			.then(([roleItems, permissionItems]) => {
@@ -661,6 +696,19 @@ export const Roles = () => {
 		for (const id of originalPermissionIds) if (!draftPermissionIds.has(id)) count += 1;
 		return count;
 	}, [draftPermissionIds, originalPermissionIds]);
+
+	// Everything about the default role follows the loaded detail, not the list
+	// selection, so it always describes the role shown in the header.
+	const currentDefaultRole = useMemo(
+		() => (detail ? (roles.find((role) => role.is_default && role.app_id === detail.app_id) ?? null) : null),
+		[roles, detail]
+	);
+	const isDefaultRole = !!detail && currentDefaultRole?.id === detail.id;
+	// detail.permissions goes stale after a permissions save; the saved id set does not.
+	const savedPermissions = useMemo(
+		() => resolveSavedPermissions(originalPermissionIds, catalog, detail?.permissions ?? []),
+		[originalPermissionIds, catalog, detail]
+	);
 
 	const membersTotalPages = Math.max(1, Math.ceil(membersTotal / MEMBERS_PAGE_SIZE));
 
@@ -941,6 +989,64 @@ export const Roles = () => {
 		}
 	};
 
+	const handleOpenDefaultRole = (action: DefaultRoleAction) => {
+		if (!detail) return;
+		setDefaultRoleTarget((previous) => ({
+			openCount: (previous?.openCount ?? 0) + 1,
+			action,
+			roleId: detail.id,
+			roleCode: detail.code,
+			appId: detail.app_id,
+			appCode: detail.app_code,
+			replacedCode: currentDefaultRole && currentDefaultRole.id !== detail.id ? currentDefaultRole.code : null,
+			permissions: savedPermissions,
+		}));
+		setDefaultRoleOpen(true);
+	};
+
+	// Reloads only the role list. Re-selecting a role would reload its detail and
+	// drop unsaved permission edits, so the selection moves only if the role is gone.
+	const reloadRolesOfTarget = async (target: DefaultRoleTarget) => {
+		rolesReload.current += 1;
+		const reload = rolesReload.current;
+		try {
+			const items = await listRoles({ app_code: target.appCode });
+			if (reload !== rolesReload.current) return;
+			setRoles(items);
+			setSelectedRoleId((previous) => (previous && items.some((role) => role.id === previous) ? previous : (items[0]?.id ?? null)));
+			return items;
+		} catch {
+			// the outcome of the save is already on screen; the list keeps its last state
+		}
+	};
+
+	const handleDefaultRoleFailed = async (target: DefaultRoleTarget) => {
+		const items = await reloadRolesOfTarget(target);
+		if (!items) return;
+		// a retry must describe what it would replace now
+		const current = items.find((role) => role.is_default && role.id !== target.roleId);
+		setDefaultRoleTarget((previous) =>
+			previous?.openCount === target.openCount ? { ...previous, replacedCode: current?.code ?? null } : previous
+		);
+	};
+
+	const handleDefaultRoleSaved = (target: DefaultRoleTarget) => {
+		const { action, roleId, roleCode, appId, appCode } = target;
+		setDefaultRoleOpen(false);
+		setRoles((previous) =>
+			previous.map((role) => {
+				if (role.id === roleId) return { ...role, is_default: action === "set" };
+				return action === "set" && role.app_id === appId ? { ...role, is_default: false } : role;
+			})
+		);
+		toaster.create({
+			title: action === "set" ? `${roleCode} is now the default role for ${appCode}` : `${appCode} no longer has a default role`,
+			type: "success",
+			meta: { closable: true },
+		});
+		void reloadRolesOfTarget(target);
+	};
+
 	const handleCreated = async (roleId: string) => {
 		try {
 			await refreshRoles(roleId);
@@ -1142,6 +1248,10 @@ export const Roles = () => {
 							return (
 								<HStack
 									key={role.id}
+									as="button"
+									aria-current={selected ? "true" : undefined}
+									w="full"
+									textAlign="left"
 									gap="13px"
 									px="4.5"
 									py="3.5"
@@ -1154,23 +1264,39 @@ export const Roles = () => {
 									boxShadow={selected ? "0 0 20px rgba(139,92,246,0.15) inset" : "none"}
 									transition="border-color .15s ease-out, background .15s ease-out"
 									_hover={selected ? undefined : { bg: "rgba(255,255,255,0.04)" }}
+									_focusVisible={{ outline: "2px solid", outlineColor: "aurora.cyan", outlineOffset: "-3px" }}
 									onClick={() => setSelectedRoleId(role.id)}
 								>
 									<RoleIconBox code={role.is_system ? role.code : "custom"} icon={role.icon} color={role.color} />
-									<Box minW="0" lineHeight="1.3" flex="1">
-										<HStack gap="7px" fontSize="sm" fontWeight="semibold" color="fg">
-											<Text truncate>{role.code}</Text>
+									<Box as="span" display="block" minW="0" lineHeight="1.3" flex="1">
+										<HStack as="span" gap="7px" fontSize="sm" fontWeight="semibold" color="fg">
+											<Text as="span" minW="0" truncate title={role.code}>
+												{role.code}
+											</Text>
 											{role.is_system && (
 												<Box color="fg.muted" flex="none" title="System role — immutable">
 													<LuLock size={12} />
 												</Box>
 											)}
+											{role.is_default && (
+												<Box as="span" {...DEFAULT_PILL_PROPS} px="2" py="1px" fontSize="11px">
+													default
+												</Box>
+											)}
 										</HStack>
-										<Text fontSize="12px" color="fg.muted" truncate>
+										<Text as="span" display="block" fontSize="12px" color="fg.muted" truncate>
 											{role.description || (role.is_system ? "system role" : "custom")}
 										</Text>
 									</Box>
-									<Box {...PILL_BASE} px="10px" fontWeight="semibold" color="fg.subtle" css={{ fontVariantNumeric: "tabular-nums" }}>
+									<Box
+										as="span"
+										{...PILL_BASE}
+										px="10px"
+										fontWeight="semibold"
+										color="fg.subtle"
+										css={{ fontVariantNumeric: "tabular-nums" }}
+										aria-label={`${role.members_count.toLocaleString()} member${role.members_count === 1 ? "" : "s"}`}
+									>
 										{role.members_count.toLocaleString()}
 									</Box>
 								</HStack>
@@ -1198,16 +1324,30 @@ export const Roles = () => {
 								{/* Role header */}
 								<HStack gap="3.5" px="5" py="4.5" borderBottomWidth="1px" borderColor="border" wrap="wrap">
 									<RoleIconBox code={detail.is_system ? detail.code : "custom"} icon={detail.icon} color={detail.color} size="11" radius="13px" iconSize={20} glow />
-									<Box lineHeight="1.3" flex="1" minW="0">
-										<HStack gap="2.5" fontSize="17px" fontWeight="bold" letterSpacing="-0.01em" color="fg">
-											<Text>{detail.code}</Text>
+									<Box lineHeight="1.3" flex="1 1 200px" minW="0">
+										<HStack as="h2" gap="2" fontSize="17px" fontWeight="bold" letterSpacing="-0.01em" color="fg">
+											<Text as="span" minW="0" truncate title={detail.code}>
+												{detail.code}
+											</Text>
 											{detail.is_system ? (
-												<Box {...PILL_BASE} color="fg.subtle">
+												<Box as="span" {...PILL_BASE} flex="none" color="fg.subtle">
 													system
 												</Box>
 											) : (
-												<Box {...PILL_BASE} color="aurora.amber" borderColor="rgba(245,158,11,0.35)" bg="rgba(245,158,11,0.10)">
+												<Box
+													as="span"
+													{...PILL_BASE}
+													flex="none"
+													color="aurora.amber"
+													borderColor="rgba(245,158,11,0.35)"
+													bg="rgba(245,158,11,0.10)"
+												>
 													custom
+												</Box>
+											)}
+											{isDefaultRole && (
+												<Box as="span" {...DEFAULT_PILL_PROPS}>
+													default
 												</Box>
 											)}
 										</HStack>
@@ -1224,7 +1364,7 @@ export const Roles = () => {
 										<>
 											<Tooltip content={NO_PERMISSION_TOOLTIP} disabled={canUpdate} positioning={{ placement: "top" }}>
 												<Box as="span">
-													<Button {...GHOST_SM_BUTTON_PROPS} disabled={!canUpdate} onClick={handleOpenRename}>
+													<Button {...GHOST_SM_BUTTON_PROPS} h={{ base: "11", md: "34px" }} disabled={!canUpdate} onClick={handleOpenRename}>
 														<LuPencil size={13} /> Rename
 													</Button>
 												</Box>
@@ -1244,6 +1384,7 @@ export const Roles = () => {
 												<Box as="span">
 													<Button
 														{...DANGER_SM_BUTTON_PROPS}
+														h={{ base: "11", md: "34px" }}
 														disabled={!canDelete || (selectedRole?.members_count ?? 0) > 0}
 														onClick={() => setDeleteOpen(true)}
 													>
@@ -1254,6 +1395,16 @@ export const Roles = () => {
 										</>
 									)}
 								</HStack>
+
+								<DefaultRoleStrip
+									appCode={detail.app_code}
+									block={getDefaultRoleBlock(detail, can)}
+									isDefault={isDefaultRole}
+									currentDefaultCode={currentDefaultRole?.code ?? null}
+									hasPermissions={savedPermissions.length > 0}
+									onSet={() => handleOpenDefaultRole("set")}
+									onClear={() => handleOpenDefaultRole("clear")}
+								/>
 
 								{/* Tabs */}
 								<HStack gap="1" px="3.5" borderBottomWidth="1px" borderColor="border">
@@ -1995,6 +2146,22 @@ export const Roles = () => {
 				onCreated={handleCreated}
 			/>
 
+			{defaultRoleTarget && (
+				<DefaultRoleDialog
+					key={defaultRoleTarget.openCount}
+					open={defaultRoleOpen}
+					action={defaultRoleTarget.action}
+					roleId={defaultRoleTarget.roleId}
+					roleCode={defaultRoleTarget.roleCode}
+					appCode={defaultRoleTarget.appCode}
+					replacedCode={defaultRoleTarget.replacedCode}
+					permissions={detail?.id === defaultRoleTarget.roleId ? savedPermissions : defaultRoleTarget.permissions}
+					onOpenChange={setDefaultRoleOpen}
+					onSaved={() => handleDefaultRoleSaved(defaultRoleTarget)}
+					onFailed={() => void handleDefaultRoleFailed(defaultRoleTarget)}
+				/>
+			)}
+
 			{/* Rename dialog (custom roles only) */}
 			<Dialog.Root open={renameOpen} onOpenChange={(details) => setRenameOpen(details.open)} placement="center">
 				<Dialog.Backdrop bg="rgba(4,4,14,0.70)" css={{ backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" }} />
@@ -2104,10 +2271,16 @@ export const Roles = () => {
 								Delete role {selectedRole?.code}
 							</Dialog.Title>
 						</Dialog.Header>
-						<Dialog.Body p="5">
+						<Dialog.Body p="5" display="flex" flexDirection="column" gap="4">
 							<Text fontSize="sm" color="fg.subtle">
 								This soft-deletes the role. The backend rejects the delete while members still hold it — reassign them first.
 							</Text>
+							{selectedRole?.is_default && (
+								<DefaultRoleNote tone="amber" icon={<LuTriangleAlert size={14} />}>
+									<b>This is the default role for {selectedRole.app_code}.</b> After you delete it, the app has no default and new users get no
+									role here unless their invitation includes one.
+								</DefaultRoleNote>
+							)}
 						</Dialog.Body>
 						<HStack justify="flex-end" gap="2.5" px="5" py="4" borderTopWidth="1px" borderColor="border">
 							<Button

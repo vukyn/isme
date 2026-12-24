@@ -341,9 +341,26 @@ func (u *usecase) Accept(ctx context.Context, req models.AcceptRequest) error {
 		}
 
 		// grant one app-scoped role per assignment (ur.app_service_id = roles.app_id)
+		explicitAppIDs := make(map[string]struct{}, len(assignments))
 		for _, assignment := range assignments {
 			appServiceID := assignment.AppServiceID
 			if err := u.roleRepo.AddMembers(ctx, assignment.RoleID, []string{userID}, &appServiceID); err != nil {
+				return err
+			}
+			explicitAppIDs[assignment.AppServiceID] = struct{}{}
+		}
+
+		// every other app with a default role grants it; an explicit role wins
+		defaultRoles, err := u.roleRepo.ListDefaultsOfActiveApps(ctx)
+		if err != nil {
+			return err
+		}
+		for _, defaultRole := range defaultRoles {
+			if _, explicit := explicitAppIDs[defaultRole.AppID]; explicit {
+				continue
+			}
+			appServiceID := defaultRole.AppID
+			if err := u.roleRepo.AddMembers(ctx, defaultRole.ID, []string{userID}, &appServiceID); err != nil {
 				return err
 			}
 		}

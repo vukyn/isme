@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	appServiceConstants "github.com/vukyn/isme/internal/domains/app_service/constants"
 	"github.com/vukyn/isme/internal/domains/role/entity"
 	"github.com/vukyn/isme/internal/domains/role/models"
 
@@ -131,6 +132,7 @@ func (r *repository) List(ctx context.Context, req models.ListRequest) ([]models
 			Icon:         row.Icon,
 			Color:        row.Color,
 			IsSystem:     row.IsSystem,
+			IsDefault:    row.IsDefault,
 			MembersCount: row.MembersCount,
 		})
 	}
@@ -183,6 +185,102 @@ func (r *repository) SoftDelete(ctx context.Context, id string) error {
 		return pkgErr.DatabaseError(err.Error())
 	}
 	return nil
+}
+
+// SetDefault makes a live role its app's default and unmarks the previous one in
+// one transaction. The app row is locked first, so concurrent calls for the same
+// app run one after another instead of colliding on the unique index.
+func (r *repository) SetDefault(ctx context.Context, appID string, id string) error {
+	if appID == "" {
+		return pkgErr.InvalidRequest("app_id is required")
+	}
+	if id == "" {
+		return pkgErr.InvalidRequest("id is required")
+	}
+
+	updatedBy := pkgCtx.GetUserID(ctx)
+	err := r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var lockedAppID string
+		err := tx.NewSelect().
+			TableExpr("app_services").
+			Column("id").
+			Where("id = ?", appID).
+			For("UPDATE").
+			Scan(ctx, &lockedAppID)
+		if err != nil {
+			return err
+		}
+
+		_, err = tx.NewUpdate().
+			Model(&entity.Role{IsDefault: false, UpdatedBy: updatedBy}).
+			Column("is_default", "updated_by").
+			Where("app_id = ?", appID).
+			Where("is_default").
+			Where("id <> ?", id).
+			Exec(ctx)
+		if err != nil {
+			return err
+		}
+
+		result, err := tx.NewUpdate().
+			Model(&entity.Role{IsDefault: true, UpdatedBy: updatedBy}).
+			Column("is_default", "updated_by").
+			Where("app_id = ?", appID).
+			Where("id = ?", id).
+			Exec(ctx)
+		if err != nil {
+			return err
+		}
+		rowsAffected, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if rowsAffected == 0 {
+			// deleted meanwhile: roll back so the previous default stays
+			return sql.ErrNoRows
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return pkgErr.NotFound("role not found")
+		}
+		return pkgErr.DatabaseError(err.Error())
+	}
+	return nil
+}
+
+func (r *repository) ClearDefault(ctx context.Context, id string) error {
+	if id == "" {
+		return pkgErr.InvalidRequest("id is required")
+	}
+
+	_, err := r.db.NewUpdate().
+		Model(&entity.Role{IsDefault: false, UpdatedBy: pkgCtx.GetUserID(ctx)}).
+		Column("is_default", "updated_by").
+		Where("id = ?", id).
+		Where("is_default").
+		Exec(ctx)
+	if err != nil {
+		return pkgErr.DatabaseError(err.Error())
+	}
+	return nil
+}
+
+func (r *repository) ListDefaultsOfActiveApps(ctx context.Context) ([]entity.Role, error) {
+	roles := []entity.Role{}
+	// reads its handle through Conn so it joins a caller-owned transaction
+	err := pkgTx.Conn(ctx, r.db).NewSelect().
+		Model(&roles).
+		Join("JOIN app_services AS app ON app.id = rol.app_id AND app.deleted_at IS NULL").
+		Where("app.status = ?", appServiceConstants.AppServiceStatusActive).
+		Where("rol.is_default").
+		Order("rol.app_id ASC").
+		Scan(ctx)
+	if err != nil {
+		return nil, pkgErr.DatabaseError(err.Error())
+	}
+	return roles, nil
 }
 
 func (r *repository) ListPermissions(ctx context.Context, req models.ListPermissionsRequest) ([]entity.Permission, error) {

@@ -48,6 +48,7 @@ const (
 	ROLE_ENDPOINT_ROOT          = ""
 	ROLE_ENDPOINT_DETAIL        = "/:roleID"
 	ROLE_ENDPOINT_PERMISSIONS   = "/:roleID/permissions"
+	ROLE_ENDPOINT_DEFAULT       = "/:roleID/default"
 	ROLE_ENDPOINT_MEMBERS       = "/:roleID/members"
 	ROLE_ENDPOINT_MEMBER_DETAIL = "/:roleID/members/:userID"
 

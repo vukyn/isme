@@ -82,6 +82,17 @@ export const updatePermissionAppearance = async (request: UpdatePermissionAppear
 	await apiClient.put(API_ENDPOINTS.PERMISSION_APPEARANCE, request);
 };
 
+/** Marks a role as its app's default, replacing the previous one (idempotent).
+ *  Rejected for isme roles and admin roles. */
+export const setDefaultRole = async (roleId: string): Promise<void> => {
+	await apiClient.put(API_ENDPOINTS.ROLE_DEFAULT(roleId));
+};
+
+/** Clears the default mark of a role (idempotent). */
+export const clearDefaultRole = async (roleId: string): Promise<void> => {
+	await apiClient.delete(API_ENDPOINTS.ROLE_DEFAULT(roleId));
+};
+
 export const listRoleMembers = async (
 	roleId: string,
 	request: ListRoleMembersRequest

@@ -20,8 +20,11 @@ type Role struct {
 	Icon string `bun:"icon"`
 	// Color is a color palette key (allowlist in role/constants COLOR_KEYS);
 	// empty = neutral fallback in the UI. NOT NULL DEFAULT '' (no nullzero).
-	Color     string    `bun:"color"`
-	IsSystem  bool      `bun:"is_system,default:false"`
+	Color    string `bun:"color"`
+	IsSystem bool   `bun:"is_system,default:false"`
+	// IsDefault marks the role granted to every new user of the owning app. At
+	// most one live role per app carries it (partial unique index).
+	IsDefault bool      `bun:"is_default,notnull"`
 	CreatedAt time.Time `bun:"created_at,default:current_timestamp"`
 	CreatedBy string    `bun:"created_by,nullzero"`
 	UpdatedAt time.Time `bun:"updated_at,default:current_timestamp"`
